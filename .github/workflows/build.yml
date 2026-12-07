@@ -1,0 +1,98 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to attach the zip to a GitHub Release on tag pushes
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # macOS: universal (Apple Silicon + Intel) VST3 + AU, validated with auval and pluginval
+  # ---------------------------------------------------------------------------
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: |
+          cmake --build build --config Release --parallel 4 \
+            --target RoboVox_VST3 RoboVox_AU RoboVoxFX_VST3 RoboVoxFX_AU
+
+      - name: Collect and ad-hoc sign
+        run: |
+          mkdir -p dist/VST3 dist/Components
+          cp -R "build/RoboVox_artefacts/Release/VST3/RoboVox.vst3"          dist/VST3/
+          cp -R "build/RoboVoxFX_artefacts/Release/VST3/RoboVox FX.vst3"     dist/VST3/
+          cp -R "build/RoboVox_artefacts/Release/AU/RoboVox.component"       dist/Components/
+          cp -R "build/RoboVoxFX_artefacts/Release/AU/RoboVox FX.component"  dist/Components/
+          for b in dist/VST3/*.vst3 dist/Components/*.component; do
+            codesign --force --deep --sign - "$b"
+            lipo -info "$b/Contents/MacOS/"* || true
+          done
+
+      - name: Validate AU (auval)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R dist/Components/* ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -a | grep -i robovox || true
+          auval -strict -v aumu Rbvi Rbvx
+          auval -strict -v aumf Rbvf Rbvx
+
+      - name: Validate VST3 + AU (pluginval)
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pluginval.zip
+          PV=pluginval.app/Contents/MacOS/pluginval
+          $PV --strictness-level 8 --validate "dist/VST3/RoboVox.vst3"
+          $PV --strictness-level 8 --validate "dist/VST3/RoboVox FX.vst3"
+          $PV --strictness-level 8 --validate ~/Library/Audio/Plug-Ins/Components/RoboVox.component
+          $PV --strictness-level 8 --validate ~/Library/Audio/Plug-Ins/Components/"RoboVox FX.component"
+
+      - name: Package
+        run: |
+          cp packaging/INSTALL-macOS.txt dist/
+          cd dist && zip -qry ../RoboVox-macOS.zip .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoboVox-macOS
+          path: RoboVox-macOS.zip
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: RoboVox-macOS.zip
+
+  # ---------------------------------------------------------------------------
+  # Linux: build the VST3s and run the DSP regression tests
+  # ---------------------------------------------------------------------------
+  linux-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libxrandr-dev libxcursor-dev \
+            libxinerama-dev libxext-dev libfontconfig1-dev libfreetype-dev libx11-dev \
+            libxcomposite-dev mesa-common-dev libgl-dev python3-numpy python3-scipy
+
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DROBOVOX_BUILD_TESTS=ON
+          cmake --build build --target RoboVox_VST3 RoboVoxFX_VST3 RenderTest
+
+      - name: DSP regression tests
+        run: python3 tools/run_tests.py build

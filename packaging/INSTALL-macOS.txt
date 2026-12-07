@@ -1,0 +1,19 @@
+RoboVox - installation (macOS)
+==============================
+
+1. Copy the plug-ins:
+     VST3/*.vst3              ->  ~/Library/Audio/Plug-Ins/VST3/
+     Components/*.component   ->  ~/Library/Audio/Plug-Ins/Components/
+
+2. These builds are not notarized by Apple. Remove the download quarantine
+   flag once, in Terminal:
+
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/RoboVox*.vst3
+     xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/RoboVox*.component
+
+3. In Ableton Live: Settings > Plug-Ins > enable "Use Audio Units v2" and/or
+   "Use VST3 Plug-In System Folders", then click "Rescan".
+
+You get two plug-ins:
+  - RoboVox     (Instrument)  - goes on a MIDI track; voice via Sidechain
+  - RoboVox FX  (Audio Effect) - goes on your vocal audio track
