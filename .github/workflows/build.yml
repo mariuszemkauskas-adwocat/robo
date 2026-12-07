@@ -15,7 +15,7 @@ jobs:
   # macOS: universal (Apple Silicon + Intel) VST3 + AU, validated with auval and pluginval
   # ---------------------------------------------------------------------------
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
